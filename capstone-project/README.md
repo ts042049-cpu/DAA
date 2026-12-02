@@ -14,6 +14,8 @@ The application simulates a courier company. It prioritizes parcels, chooses a h
 
 ## Project structure
 - `main.py` — complete application and algorithms
+- `server.py` — zero-dependency Python web server connecting `main.py` to the frontend
+- `frontend/` — interactive web dashboard (`index.html`, `styles.css`, `app.js`)
 - `data/parcels.csv` — sample parcel dataset
 - `results/sample_output.txt` — sample execution output
 - `results/runtime_chart.png` — runtime comparison chart
@@ -22,10 +24,17 @@ The application simulates a courier company. It prioritizes parcels, chooses a h
 
 ## Requirements
 - Python 3.8 or later
-- No third-party packages are needed to run `main.py`.
+- No third-party packages are needed to run `main.py` or `server.py`.
 
 ## Run
+### Web Frontend (Interactive Dashboard)
 Open a terminal in this folder and execute:
+```bash
+python server.py
+```
+Then open `http://127.0.0.1:8000` in your browser. (You can also open `frontend/index.html` directly in standalone browser mode.)
+
+### Command-Line Application
 ```bash
 python main.py
 ```

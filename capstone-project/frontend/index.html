@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini-Courier Planner — DAA Capstone Visualizer</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 7h11v10H3z" />
+            <path d="M14 10h4l3 3v4h-7z" />
+            <circle cx="7.5" cy="17.5" r="2" />
+            <circle cx="17.5" cy="17.5" r="2" />
+          </svg>
+        </div>
+        <div>
+          <h1>Mini-Courier Planner</h1>
+          <p class="subtitle">Design &amp; Analysis of Algorithms (ETCCDA302) &bull; Interactive Capstone Dashboard</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="backend-badge" class="status-pill status-checking">Connecting...</span>
+        <button id="btn-reset" class="btn btn-ghost" title="Restore data/parcels.csv and capacity=12">Reset Sample</button>
+        <button id="btn-randomize" class="btn btn-ghost" title="Generate 8 random parcels">Randomize</button>
+        <button id="btn-export-txt" class="btn btn-primary" title="Download formatted planner report">Export Report</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Error banner -->
+    <div id="error-banner" class="alert-banner hidden" role="alert">
+      <span id="error-text"></span>
+      <button id="btn-dismiss-error" class="btn-icon" aria-label="Dismiss">&times;</button>
+    </div>
+
+    <!-- KPI Strip -->
+    <section class="kpi-grid" aria-label="Summary metrics">
+      <article class="kpi-card">
+        <span class="kpi-label">Parcels Received</span>
+        <strong id="kpi-parcels" class="kpi-value">8</strong>
+        <span id="kpi-parcels-sub" class="kpi-sub">Sorted via Merge Sort</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Vehicle Capacity Used</span>
+        <strong id="kpi-weight" class="kpi-value">12 / 12</strong>
+        <span id="kpi-weight-sub" class="kpi-sub">3 parcels packed</span>
+      </article>
+      <article class="kpi-card kpi-accent-green">
+        <span class="kpi-label">Optimal Packed Value</span>
+        <strong id="kpi-value" class="kpi-value">270</strong>
+        <span class="kpi-sub">0/1 Knapsack DP</span>
+      </article>
+      <article class="kpi-card kpi-accent-indigo">
+        <span class="kpi-label">Delivery Tour Distance</span>
+        <strong id="kpi-distance" class="kpi-value">19 km</strong>
+        <span id="kpi-tour-sub" class="kpi-sub">Nearest Neighbor TSP</span>
+      </article>
+    </section>
+
+    <!-- Primary Workbench: Parcel Editor + Road Network Map -->
+    <section class="workbench-grid">
+      <!-- Left: Inputs -->
+      <div class="card input-card">
+        <div class="card-header">
+          <div>
+            <h2>1. Fleet &amp; Parcel Manifest</h2>
+            <p class="card-desc">Modify vehicle capacity or parcels to re-run all 4 algorithms live.</p>
+          </div>
+          <div class="csv-actions">
+            <label class="btn btn-sm btn-ghost file-label">
+              Import CSV
+              <input id="csv-upload" type="file" accept=".csv" hidden />
+            </label>
+            <button id="btn-download-csv" class="btn btn-sm btn-ghost">Export CSV</button>
+          </div>
+        </div>
+
+        <div class="capacity-box">
+          <div class="capacity-header">
+            <label for="capacity-range">Vehicle Capacity (<strong>W</strong> weight units)</label>
+            <div class="capacity-input-wrap">
+              <input id="capacity-number" type="number" min="0" max="100" value="12" />
+              <span>units</span>
+            </div>
+          </div>
+          <input id="capacity-range" type="range" min="0" max="40" value="12" />
+        </div>
+
+        <!-- Add Parcel Form -->
+        <form id="add-parcel-form" class="add-parcel-form">
+          <input id="new-id" type="text" placeholder="ID (P09)" maxlength="8" required />
+          <select id="new-dest" title="Destination node">
+            <option value="A">Node A</option>
+            <option value="B">Node B</option>
+            <option value="C">Node C</option>
+            <option value="D">Node D</option>
+            <option value="E">Node E</option>
+          </select>
+          <input id="new-weight" type="number" min="1" max="50" placeholder="Wt" value="3" required title="Weight" />
+          <input id="new-value" type="number" min="0" max="999" placeholder="Val" value="75" required title="Value" />
+          <input id="new-priority" type="number" min="1" max="10" placeholder="Pri" value="4" required title="Priority (higher = urgent)" />
+          <input id="new-deadline" type="number" min="1" max="30" placeholder="Due" value="2" required title="Deadline (smaller = earlier)" />
+          <button type="submit" class="btn btn-primary btn-sm">+ Add</button>
+        </form>
+
+        <div class="table-scroll manifest-scroll">
+          <table class="data-table" id="parcel-editor-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Dest</th>
+                <th>Wt</th>
+                <th>Val</th>
+                <th>Pri</th>
+                <th>Due</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="parcel-editor-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Right: Interactive Road Network & Tour Simulator -->
+      <div class="card map-card">
+        <div class="card-header">
+          <div>
+            <h2>Road Network &amp; Route Simulator</h2>
+            <p class="card-desc" id="map-subtitle">Undirected weighted graph (edge weights in km)</p>
+          </div>
+          <div class="segmented" role="tablist" aria-label="Graph visualization mode">
+            <button class="seg-btn active" data-map-mode="tour">TSP Tour</button>
+            <button class="seg-btn" data-map-mode="dijkstra">Shortest Path</button>
+            <button class="seg-btn" data-map-mode="weights">Edit Roads</button>
+          </div>
+        </div>
+
+        <div class="svg-stage">
+          <svg id="road-graph-svg" viewBox="0 0 640 370" role="img" aria-label="Road network graph">
+            <defs>
+              <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+                <feGaussianBlur stdDeviation="3.5" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+            <g id="svg-edges"></g>
+            <g id="svg-active-paths"></g>
+            <g id="svg-nodes"></g>
+            <g id="svg-courier"></g>
+          </svg>
+        </div>
+
+        <!-- Tour Controls -->
+        <div id="tour-controls" class="map-footer">
+          <div class="playback-controls">
+            <button id="btn-tour-play" class="btn btn-primary btn-sm">Play Tour</button>
+            <button id="btn-tour-step" class="btn btn-ghost btn-sm">Step</button>
+            <button id="btn-tour-reset" class="btn btn-ghost btn-sm">Reset</button>
+          </div>
+          <div id="tour-status-pill" class="tour-readout">Ready: Depot &rarr; A &rarr; C &rarr; E &rarr; Depot (19 km)</div>
+        </div>
+
+        <!-- Dijkstra Controls -->
+        <div id="dijkstra-controls" class="map-footer hidden">
+          <div class="node-selector">
+            <span>Inspect shortest path from <strong>Depot</strong> to:</span>
+            <div id="dijkstra-node-buttons" class="chip-group"></div>
+          </div>
+          <div id="dijkstra-readout" class="tour-readout">Click a node to inspect path</div>
+        </div>
+
+        <!-- Edge Weight Editor -->
+        <div id="weights-controls" class="map-footer hidden">
+          <div id="edge-weights-grid" class="edge-weights-grid"></div>
+          <button id="btn-reset-graph" class="btn btn-ghost btn-sm">Reset Default Roads</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Algorithm Deep-Dive Tabs -->
+    <section class="card pipeline-card">
+      <div class="pipeline-tabs" role="tablist">
+        <button class="tab-btn active" data-tab="overview">Pipeline Overview</button>
+        <button class="tab-btn" data-tab="mergesort">1. Merge Sort</button>
+        <button class="tab-btn" data-tab="knapsack">2. 0/1 Knapsack DP</button>
+        <button class="tab-btn" data-tab="routing">3. Dijkstra &amp; TSP</button>
+        <button class="tab-btn" data-tab="performance">4. Runtime &amp; Viva</button>
+      </div>
+
+      <!-- TAB 0: Overview -->
+      <div class="tab-panel active" id="tab-overview">
+        <div class="overview-grid">
+          <div class="phase-box">
+            <div class="phase-head">
+              <span class="phase-badge">Phase 1</span>
+              <h3>Merge Sort Prioritization</h3>
+              <code>O(n log n)</code>
+            </div>
+            <p class="phase-note">Ordered by descending <strong>priority</strong>, then ascending <strong>deadline</strong>.</p>
+            <div id="overview-sorted-list" class="mini-list"></div>
+          </div>
+
+          <div class="phase-box">
+            <div class="phase-head">
+              <span class="phase-badge phase-green">Phase 2</span>
+              <h3>0/1 Knapsack Packing</h3>
+              <code>O(nW)</code>
+            </div>
+            <p class="phase-note">Maximizes total value within vehicle capacity without fractional splits.</p>
+            <div id="overview-knapsack-list" class="mini-list"></div>
+          </div>
+
+          <div class="phase-box">
+            <div class="phase-head">
+              <span class="phase-badge phase-indigo">Phase 3</span>
+              <h3>Dijkstra Shortest Paths</h3>
+              <code>O((V+E) log V)</code>
+            </div>
+            <p class="phase-note">Shortest road path from <strong>Depot</strong> to each selected parcel destination.</p>
+            <div id="overview-dijkstra-list" class="mini-list"></div>
+          </div>
+
+          <div class="phase-box">
+            <div class="phase-head">
+              <span class="phase-badge phase-amber">Phase 4</span>
+              <h3>Nearest Neighbor TSP</h3>
+              <code>O(k&sup2;)</code>
+            </div>
+            <p class="phase-note">Greedy nearest-unvisited delivery loop returning to Depot (heuristic).</p>
+            <div id="overview-tsp-list" class="mini-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 1: Merge Sort -->
+      <div class="tab-panel" id="tab-mergesort">
+        <div class="section-intro">
+          <div>
+            <h3>Parcel Prioritization — Merge Sort</h3>
+            <p>Deterministic divide-and-conquer sort using key <code>(-priority, deadline)</code>. Guarantees <strong>O(n log n)</strong> worst-case time and <strong>O(n)</strong> auxiliary space.</p>
+          </div>
+          <span class="complexity-chip">Time: O(n log n) &bull; Space: O(n)</span>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Rank</th>
+                <th>Parcel ID</th>
+                <th>Priority</th>
+                <th>Deadline</th>
+                <th>Destination</th>
+                <th>Weight</th>
+                <th>Value</th>
+                <th>Packing Result</th>
+              </tr>
+            </thead>
+            <tbody id="mergesort-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 2: 0/1 Knapsack DP -->
+      <div class="tab-panel" id="tab-knapsack">
+        <div class="section-intro">
+          <div>
+            <h3>Optimal Packing — 0/1 Knapsack Dynamic Programming</h3>
+            <p>Click any cell <code>dp[i][w]</code> below to inspect the recurrence choice (exclude vs include parcel <code>i</code>). Highlighted cells show the backtracked optimal path.</p>
+          </div>
+          <span class="complexity-chip">Time: O(nW) &bull; Space: O(nW)</span>
+        </div>
+
+        <div id="dp-inspector" class="dp-inspector">
+          Click a cell in the DP table to inspect how <code>dp[i][w]</code> was computed.
+        </div>
+
+        <div class="table-scroll dp-scroll">
+          <table class="dp-table" id="dp-matrix-table"></table>
+        </div>
+      </div>
+
+      <!-- TAB 3: Dijkstra & TSP -->
+      <div class="tab-panel" id="tab-routing">
+        <div class="routing-split">
+          <div>
+            <div class="section-intro">
+              <div>
+                <h3>Shortest Paths from Depot (Dijkstra)</h3>
+                <p>Min-heap priority queue finds shortest paths over non-negative road weights.</p>
+              </div>
+              <span class="complexity-chip">O((V+E) log V)</span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Destination</th>
+                    <th>Distance</th>
+                    <th>Shortest Road Path</th>
+                  </tr>
+                </thead>
+                <tbody id="dijkstra-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div>
+            <div class="section-intro">
+              <div>
+                <h3>Delivery Tour (Nearest Neighbor TSP)</h3>
+                <p>Heuristic tour across selected stops; not guaranteed globally optimal.</p>
+              </div>
+              <span class="complexity-chip">O(k&sup2;)</span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Leg</th>
+                    <th>Hop</th>
+                    <th>Road Traversal</th>
+                    <th>Distance</th>
+                  </tr>
+                </thead>
+                <tbody id="tsp-legs-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="matrix-section">
+          <h4>All-Pairs Shortest Distance Matrix (km)</h4>
+          <div class="table-scroll">
+            <table class="data-table matrix-table" id="apsp-matrix-table"></table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: Performance & Viva -->
+      <div class="tab-panel" id="tab-performance">
+        <div class="section-intro">
+          <div>
+            <h3>Runtime Scaling Benchmark (performance_test.py)</h3>
+            <p>Average execution time across 5 runs for input sizes <code>n = 10, 25, 50, 100, 200</code> (Knapsack capacity = 50).</p>
+          </div>
+          <button id="btn-run-benchmark" class="btn btn-primary btn-sm">Run Live Python Benchmark</button>
+        </div>
+
+        <div class="perf-grid">
+          <div class="chart-box">
+            <svg id="runtime-chart-svg" viewBox="0 0 580 280" role="img" aria-label="Algorithm runtime scaling chart"></svg>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Input Size (n)</th>
+                  <th>Merge Sort (ms)</th>
+                  <th>0/1 Knapsack (ms)</th>
+                  <th>Dijkstra (ms)</th>
+                </tr>
+              </thead>
+              <tbody id="runtime-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="viva-grid">
+          <div class="viva-card">
+            <h4>Why Merge Sort?</h4>
+            <p>Predictable <code>O(n log n)</code> worst-case performance and stable ordering for equal priorities.</p>
+          </div>
+          <div class="viva-card">
+            <h4>Why 0/1 Knapsack DP?</h4>
+            <p>Evaluates parcel combinations globally instead of local greedy rules; <code>W</code> is the integer vehicle capacity.</p>
+          </div>
+          <div class="viva-card">
+            <h4>Why Dijkstra?</h4>
+            <p>All road edge weights are non-negative, ensuring greedy heap extraction gives exact shortest paths.</p>
+          </div>
+          <div class="viva-card">
+            <h4>Is Nearest Neighbor Optimal?</h4>
+            <p>No &mdash; it is a fast <code>O(k&sup2;)</code> TSP approximation heuristic that can yield a longer tour than exact TSP.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
